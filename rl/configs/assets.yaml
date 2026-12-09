@@ -1,0 +1,6 @@
+# 예외 자산·벤치마크 — 설계서 5.4절. [확인] 종목코드
+kospi200_etf: "069500"     # KODEX 200
+bond_etf: "153130"         # KODEX 단기채권
+benchmarks:
+  primary: kospi200_tr     # 배당 포함 총수익 지수 (V3) [확인: 소스]
+  secondary: kospi

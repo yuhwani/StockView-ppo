@@ -1,0 +1,8 @@
+# RL 자동매매 Agent 추가 의존성 (backend/requirements.txt 위에 설치)
+#   backend\venv\Scripts\python.exe -m pip install -r backend\rl\requirements.txt
+pyyaml
+pytest
+pyarrow          # parquet 저장소 (설계서 5장)
+pykrx            # 일봉·수급·지수 구성 이력·상장폐지 (M1)
+# 이후 마일스톤에서 추가: gymnasium (M2 환경), torch (M3, backend/requirements.txt에 이미 있음),
+# websockets (M6 키움 실시간)

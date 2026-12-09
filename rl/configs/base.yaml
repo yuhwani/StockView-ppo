@@ -1,0 +1,167 @@
+# StockView RL 자동매매 Agent — 공통 파라미터 (설계서 19.3절, v1.1)
+# 설계서에서 [P]가 붙은 값은 전부 여기 둔다. 코드에 하드코딩하지 않는다.
+# 성향 프리셋(presets/*.yaml)이 이 값을 덮어쓴다.
+
+universe:
+  min_tv20_krw: 2000000000     # 20일 평균 거래대금 하한 (20억). PyYAML은 2.0e9를 문자열로 읽으므로 정수로 쓴다
+  min_mcap_krw: 200000000000   # 시가총액 하한 (2,000억)
+  max_candidates: 500
+  min_listed_days: 252
+
+upper:
+  policy: rl                   # rule = 모멘텀 규칙 v0 / rl = 학습 모델(검증 best, rl.agent.decide_live). 2026-11-06 결정부터
+  rl_decide_every: 5           # 학습과 같은 결정 주기(거래일). 사이에는 직전 목표 유지
+  window: 20
+  features: tier1
+  # 2026-11-06 사용자 결정: RL이 한국 종목을 직접 고른다 — 정책 출력의 KODEX 200은 30%까지, 시작점도 종목 위주
+  # (1주 가격·쿨다운 등으로 못 사는 종목 몫은 집행 단계에서 ETF로 가므로 실제 ETF 비중은 30%를 넘을 수 있다)
+  # stock_ctx false(2026-11-10): 종목 점수에 시장 정보를 더하지 않는다(시기 암기 과최적화 방지). 옛 모델은 체크포인트 인자로 유지
+  # hold_rank(2026-11-11, 재검증 5단계 회전율 대책 후보): 결정적 결정(평가·실운용)에서 보유 종목이 점수 상위 K 밖이어도
+  # 상위 hold_rank 안이면 계속 보유. 0 = 끔. 운용 모델로 설정 비교(s5_design) 뒤 적용 여부 결정
+  # partial_rebalance(2026-11-11, 회전율 대책 후보, Gârleanu–Pedersen 2013): 결정일에 목표 쪽으로 이 비율만 이동. 1.0 = 끔.
+  # 환경 방패에 있어 학습·평가·실운용 모두에 걸린다 — 운용 모델로 설정 비교(s5_design) 뒤 적용 여부 결정
+  partial_rebalance: 1.0
+  # prior(2026-11-12 사용자 결정 '방법 B', rl.agent.prior): 종목 점수 = prior_scale × 팩터 기본 점수(2010-18 IC 가중:
+  # 저변동성·참여도·재무·단기 반전·공시) + resid_cap × tanh(RL 보정). 기본 끔 — 다음 세대(r5)에서 --prior 1로.
+  # 이어 학습하는 옛 run은 시작할 때 설정 그대로(기본 점수 없음)
+  action: {k: 10, etf_alpha_bias: 0.0, stock_alpha_bias: 0.0, etf_max: 0.30, stock_ctx: false, hold_rank: 0,
+           prior: false, prior_scale: 2.0, resid_cap: 2.0}
+  # 운용 모델 선택(rl.agent.select): 검증 2023-24에서 'KODEX 200만 보유'보다 낫고 위험 조건을 통과한 run 중 가장 작은 λ.
+  # 고른 모델은 models/upper_ppo/_live/ 에 복사해 고정 — 야간 학습이 best.pt를 바꿔도 운용 모델은 그대로.
+  # 통과 모델이 없으면: 모의는 점수 최고 모델로 운용(🚨 경고), 실계좌는 RL을 쓰지 않는다.
+  # auto_upgrade false(2026-11-11): 모델 고르기가 운과 구별되지 않아(6단계 PBO 0.51) 야간 자동 교체를 멈춘다.
+  # 관문을 걷기식 여러 구간 일관성으로 바꾼 뒤(2차 검토) 다시 켠다. 수동 고정(--pin)·되돌리기(--rollback)는 그대로
+  rl_select: {mock_allow_unvalidated: true, val_scheme: 2win_tr, gen: 3, auto_upgrade: false}   # gen 3 = 종목 특성만·KODEX 200 보상(r3~)   # 2026-11-09: 2구간 검증(2019-20 + 2023-24) 모델끼리만 비교
+  # benchmark kodex200(2026-11-10): KODEX 200 수정가격(분배금 포함) 대비. 가격지수 대비는 ETF만 들어도 +2%/년
+  reward: {type: excess_log_return, benchmark: kodex200, lambda_down: 0.0, kappa_shield: 0.01, scale: 100}
+  # 평가·모델 선택·위험 조건의 기준 (2026-11-10 1단계 결정, docs/verify/01_objectives.md):
+  # KODEX 200 총수익(분배금 포함) 그냥 보유. 사다리·시간 손절의 '시장 대비'는 KOSPI200 지수 그대로
+  eval_benchmark: kodex200_tr
+  episode_len: 252
+  early_termination: false     # V13
+  ramp_in_days: 5
+  ramp_in_caps: [0.20, 0.40, 0.60, 0.80, 1.00]
+  no_trade_band: 0.03
+  no_trade_band_wide: 0.06     # 회전율 예산 사용률 80% 초과 시
+
+lower:
+  role: execution              # V6: 매수 집행 전용
+  interval_min: 5
+  start: "09:05"
+  end: "15:15"
+  buy_fraction: 0.3333
+  max_order_vs_5min_vol: 0.10
+  policy: rule_v0
+  rule_v0_times: ["10:30", "13:30", "14:30"]   # 2026-11-05 검토(STRATEGY_REVIEW 3절)
+
+shield:
+  abs_stop: -0.15
+  trailing_atr: {base: 2.5, gain10: 3.0, gain30: 3.5, window: 60, confirm_min: 5}
+  time_stop: {days: 60, rel_kospi: -0.10, action: half}
+  cooldown: {stop: 10, bad_disclosure: 20, non_rebalance_sell: 2, rebalance: 0}
+  halted_haircut: 0.30
+  caps: {stock: 0.15, n_stocks: 10, sector: 0.35, adv_frac: 0.02, midcap: 0.50, cash_min: 0.01}
+  turnover_budget: {annual: 4.0, window: 252, widen_at: 0.8}
+  ladder:
+    - {stage: 1, dd: -0.07, cap: 1.00, no_new: false}
+    - {stage: 2, dd: -0.10, rel_excess20: -0.03, cap: 0.70, no_new: true}
+    - {stage: 3, dd: -0.15, rel_excess20: -0.03, dd_abs: -0.25, cap: 0.50, no_new: true}
+    - {stage: 4, dd: -0.20, rel_excess20: -0.03, seed_floor: 0.70, cap: 0.30, no_new: true}
+  recovery: {buffer: 0.03, min_days: 10, rel_ok_days: 10}
+  stage4_restart: {shadow_days: 20}
+  limits:
+    daily_loss: -0.03
+    weekly_loss: -0.06
+    weekly_buy_scale: 0.5
+    max_order_frac: 0.16
+    max_daily_turnover: 0.60     # 하루 정책 **매수** 금액 ≤ 평가액 60% (매도는 안 셈, 2026-11-11 사용자 결정)
+    max_orders: 80
+  # 학습·백테스트 환경에도 하루 매수 한도(limits.max_daily_turnover)를 걸지 (2026-11-11 추가, 기본 끔).
+  # 끄면 env는 결정한 날 한 번에 다 산다(실운용과 차이). 켜면 못 산 몫을 다음 날 이어서 산다. 켜고 학습하면 기존 run과 비교 불가
+  env_daily_buy_cap: false
+  # 주 단위 처리 (2026-11-13 비교용, env만): floor = 정수 주 내림(실운용 trader와 같음) / nearest = 반 주 이상이면 1주 더.
+  # cash_sweep: false | decision(1주 내림 잔여) | stops(손절 대금도) | all(현금 전부) → KODEX 200.
+  # 2026-11-13·16 비교(검증 2구간)에서 이득이 일관되지 않아 둘 다 끔
+  lot_rounding: floor
+  cash_sweep: false
+  # 결정 검사 (2026-11-11 사용자 결정 — 오작동은 금액 한도보다 결정·데이터에서 먼저 잡는다. trader._rl_sanity·_panel_check)
+  # max_target_change: 같은 모델인데 직전 목표에서 편도 이만큼 넘게 바뀌면 하루 보류(r2_l0 백테스트 결정 195번 최대 0.56)
+  # min_universe_ratio: 오늘 후보 종목 수 < 최근 20일 중앙값 × 이 값이면 데이터 이상으로 보고 결정 보류
+  sanity: {max_target_change: 0.70, min_universe_ratio: 0.7}   # 지난 1년 최저 0.84
+
+notify:
+  # 텔레그램에는 문제·거래 체결·장 마감 요약만 보낸다 (2026-11-03 요청).
+  # info=true 이면 계획(08:20)·생존 신호·다음 날 목표·결정 해시·시작 알림도 보낸다.
+  info: false
+  mute_warnings: [stop_near]   # 손절선 근접 경고는 보내지 않음 (손절 체결은 거래 내역으로 옴)
+
+baseline:
+  # 규칙 베이스라인 (설계서 16.2, 20.1): KOSPI200 ETF 코어 + 12-1 모멘텀 상위 n. 실계좌 첫 정책.
+  n: 10
+  stock_weight: 0.50           # 개별 종목 몫 (각 stock_weight / n). 나머지는 KOSPI200 ETF (현금 최소 제외)
+  mom_skip: 21                 # 최근 1개월 제외
+  mom_lookback: 252            # 12개월
+  rebalance: monthly           # 매월 첫 거래일 목표 갱신. 그 사이에는 방패만 작동
+  require_positive_mom: false
+  min_candidates: 30           # 후보가 이보다 적으면 결정 보류 (데이터 미비 방어)
+  # 2026-11-05 검토(docs/STRATEGY_REVIEW_2026-11.md): 모멘텀 상위 10이 지수보다 연 −16%p → 새 규칙 검증 전까지
+  # 새 종목은 사지 않고 그 몫을 KOSPI200 ETF로. 이미 보유한 종목은 손절·리밸런싱 규칙대로.
+  stocks_enabled: true         # 2026-11-05 밤: RL 정책(upper.policy: rl)이 종목을 고른다. RL 결정일 때만 종목 매수
+
+minute:
+  # 키움 1분봉 수집 대상 (설계서 5.1절). 키움 보관 기간이 1년이라 후보가 될 수 있는 종목을 넉넉히 받는다.
+  # 한 번 수집한 종목은 시총이 떨어져도 계속 받는다(연속성). 예외 ETF(assets.yaml)는 항상 포함.
+  min_mcap_krw: 200000000000   # 2,000억 (universe.min_mcap_krw 와 같게 시작)
+  extra_codes: []
+
+orders:
+  min_order_value_krw: 100000
+  buy_limit_ticks: 1            # 매수 지정가 = 현재가 + 1호가 (0이면 시장가). 매도·손절은 시장가
+  exchange: KRX
+
+capital:
+  lock_base: 0.50
+  lock_bounds: [0.30, 0.70]
+  lock_basis: min_realized_eval   # V18
+  defer_if_stage_ge: 2
+  defer_if_drawdown_le: -0.10     # V19
+  safety_ratio: 0.70
+  settle: month_last_trading_day
+  notice: next_month_first_trading_day_0800
+
+paths:
+  # 데이터·모델·리포트·원장 DB는 OneDrive 등 클라우드 동기화 폴더 밖에 둔다 (설계서 4.3절).
+  # SQLite가 동기화와 충돌해 깨질 수 있고, 계좌 기록이 클라우드로 올라가기 때문(P10).
+  # 환경변수 STOCKVIEW_DATA_ROOT 가 있으면 그 값이 우선.
+  data_root: "C:/StockViewData"
+  # 아래는 data_root 기준 상대 경로
+  data: data
+  models: models
+  reports: reports
+  experiments: experiments
+  db: trading.db
+
+backup:
+  # 주간 백업 (분봉은 키움 보관 기간이 지나면 다시 받을 수 없다). 외장 디스크 경로 권장.
+  # 환경변수 STOCKVIEW_BACKUP_DEST 가 있으면 그 값이 우선. 비어 있으면 백업 안 함 + 경고.
+  dest: ""
+  # 주간 증분 스냅숏 위치 (2026-11-10 사용자: 외장하드). 드라이브가 없으면 C:/StockViewBackup 에 저장 + 알림
+  snapshot_root: "D:/StockView_백업"
+  weekday: 6                      # 0=월 … 6=일
+  time: "03:00"
+  keep_db_snapshots: 8            # trading.db 스냅숏 보관 개수
+
+learn:
+  approval_timeout_h: 24          # 실계좌 모델 교체: 승인 요청 후 응답 기다리는 시간 (13.5절)
+  approval_on_timeout: hold       # 무응답이면 hold = 교체 보류·지금 모델 유지 / approve = 자동 승인 (2026-11-10 사용자 결정: hold)
+  # 자동 되돌리기 (2026-11-11, trader._rollback_check): 교체 후 window_days 동안 매 결정 전 판정.
+  # 성과: 실제 − (전 모델 그림자, 없으면 KODEX 200) < −z·te·√(일수/252) 이면 되돌림 (min_days 이후).
+  # te·z: r2_l0 2019-20 백테스트 KODEX 200 대비 추적오차 14.5% · 하위 1% → 20일 −9.5%p, 60일 −16.5%p.
+  # 문서 원안 "−3%p"는 같은 백테스트 60거래일의 48%가 걸려(정상 흔들림) 쓰지 않음.
+  # 그 밖: 결정 검사 보류 max_sanity_holds번, 방패 4단계 + 비교 대상보다 뒤짐. 전 모델 없으면 KODEX 200 보유로 멈춤
+  # 점진 교체 (trader._blend_state): 모델이 바뀌면 days 거래일 동안 새 모델 비중 start_frac → 100%. 되돌리기는 바로
+  gradual_switch: {enabled: true, days: 10, start_frac: 0.2}
+  auto_rollback: {enabled: true, window_days: 60, min_days: 10, te: 0.145, z: 2.33, max_sanity_holds: 3}
+  retrain_every: quarter          # 정기 재학습: 분기 첫 주말 (2026-11-10 사용자 결정, 재검증 7단계). 구현 전 — 07_continual.md 2절
+
+broker: {name: kiwoom, mode: mock, exchange: KRX}

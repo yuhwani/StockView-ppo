@@ -1,0 +1,13 @@
+# 공격 — 설계서 17.1절
+preset: aggressive
+shield:
+  caps: {stock: 0.20, n_stocks: 7, sector: 0.45, midcap: 0.70}
+  trailing_atr: {base: 3.0, gain10: 3.5, gain30: 4.0}
+  ladder:
+    - {stage: 1, dd: -0.10, cap: 1.00, no_new: false}
+    - {stage: 2, dd: -0.15, rel_excess20: -0.03, cap: 0.70, no_new: true}
+    - {stage: 3, dd: -0.20, rel_excess20: -0.03, dd_abs: -0.30, cap: 0.50, no_new: true}
+    - {stage: 4, dd: -0.25, rel_excess20: -0.03, seed_floor: 0.70, cap: 0.30, no_new: true}
+capital:
+  lock_base: 0.35
+refuge: kospi200_etf

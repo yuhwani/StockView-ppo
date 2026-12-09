@@ -1,0 +1,13 @@
+# 보수 — 설계서 17.1절
+preset: conservative
+shield:
+  caps: {stock: 0.10, n_stocks: 15, sector: 0.30, midcap: 0.30}
+  trailing_atr: {base: 2.5, gain10: 2.75, gain30: 3.0}
+  ladder:
+    - {stage: 1, dd: -0.05, cap: 1.00, no_new: false}
+    - {stage: 2, dd: -0.08, cap: 0.70, no_new: true}
+    - {stage: 3, dd: -0.12, cap: 0.50, no_new: true}
+    - {stage: 4, dd: -0.18, seed_floor: 0.70, cap: 0.30, no_new: true}
+capital:
+  lock_base: 0.60
+refuge: bond_etf

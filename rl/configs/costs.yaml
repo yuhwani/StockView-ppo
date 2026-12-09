@@ -1,0 +1,24 @@
+# 거래 비용 — 설계서 18장. 과거 시뮬레이션은 당시 세율, 운용은 현재 세율을 쓴다.
+# 세율은 매도에만 부과. KOSPI는 증권거래세 + 농어촌특별세(0.15%) 합계.
+# [확인] 2026 세율 최종 시행 여부, 키움 실제 수수료율.
+
+fee_rate: 0.00015                # 매수·매도 공통 (키움 실제 요율로 교체)
+
+sell_tax:                        # from 날짜부터 적용 (해당 날짜 포함)
+  - {from: "2000-01-01", KOSPI: 0.0030, KOSDAQ: 0.0030}
+  - {from: "2019-06-03", KOSPI: 0.0025, KOSDAQ: 0.0025}
+  - {from: "2021-01-01", KOSPI: 0.0023, KOSDAQ: 0.0023}
+  - {from: "2023-01-01", KOSPI: 0.0020, KOSDAQ: 0.0020}
+  - {from: "2024-01-01", KOSPI: 0.0018, KOSDAQ: 0.0018}
+  - {from: "2025-01-01", KOSPI: 0.0015, KOSDAQ: 0.0015}
+  - {from: "2026-01-01", KOSPI: 0.0020, KOSDAQ: 0.0020}
+
+etf_sell_tax: 0.0                # 국내 ETF 거래세 면제 [확인]
+
+slippage:
+  daily: {eta: 0.5, min_half_spread: 0.0002, cap: 0.0100}    # V2: 반스프레드 + η·σ·√(주문/ADV)
+  minute: {eta: 0.5, min_half_spread: 0.0002, cap: 0.0100}
+
+tick:
+  unified_from: "2023-01-25"     # KRX 호가가격단위 KOSPI·KOSDAQ 통일
+  etf: 5
