@@ -53,26 +53,73 @@ rl/
   research/   검증 도구: 성장 판정, 걷기식 수익 요인, 기울이기 분해, 학습 곡선, PBO/DSR(verify/)
   strategy/   규칙 기반 기준선
   configs/    모든 파라미터(base.yaml), 비용(costs.yaml), 자산·업종
-  tests/      단위 테스트 181개 (미래 정보 차단, 환경 규칙, 학습 루프)
+  tests/      단위 테스트 182개 (미래 정보 차단, 환경 규칙, 학습 루프)
+  demo.py     데이터 없이 전체 흐름을 돌려 보는 데모
 ```
 
-## 5. 실행
+## 5. 실행 방법
 
-```bash
+Python 3.10 이상. 아래 1~3단계는 **데이터 없이** 동작한다(CPU로 충분).
+
+### 1) 설치
+
+Windows (PowerShell)
+```powershell
+git clone https://github.com/yuhwani/StockView-ppo.git
+cd StockView-ppo
 python -m venv venv
-venv/Scripts/python -m pip install -r requirements-train.txt
-venv/Scripts/python -m pip install torch          # GPU면 PyTorch 공식 안내의 CUDA 빌드
-venv/Scripts/python -m pytest rl/tests -q          # 데이터 없이 동작 (합성 패널)
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-학습(r11 설정)은 가격·수급·공시 패널이 필요하다. 패널은 `configs/base.yaml`의 `paths.data_root`(또는 환경변수 `STOCKVIEW_DATA_ROOT`) 아래 `data/panel`에 둔다.
+macOS / Linux
+```bash
+git clone https://github.com/yuhwani/StockView-ppo.git
+cd StockView-ppo
+python3 -m venv venv
+venv/bin/python -m pip install -r requirements.txt
+```
+
+이후 명령의 `python`은 Windows면 `.\venv\Scripts\python.exe`, macOS/Linux면 `venv/bin/python`이다.
+
+### 2) 데모 — 학습 → 평가 전체 흐름 (약 10~30초)
 
 ```bash
-venv/Scripts/python -m rl.agent.ppo --run r11 --lambda-down 0.1 --K 5 --decide-every 20 \
-  --mask 1 --kappa-mode safety --trunc-boot 1 --total-return 1 --afford 1 --min-lot 3 \
-  --etf-max -1 --active-max 0.5 --etf-bias 4.5 --stock-bias -3 --ladder none \
-  --reserve-max 0.05 --down-rel 1 --trail-k 99,99,99
+python -m rl.demo                # r11 설정(KODEX 200 코어 + 기울이기)
+python -m rl.demo --updates 20   # 더 길게
+python -m rl.demo --simple       # 제약 없는 기본 설정
 ```
+
+가상 종목 12개로 만든 합성 시장에서 실제 학습 코드(`rl.agent.ppo`)를 그대로 돌린다:
+관측 생성 → 행동 샘플(Plackett–Luce + Dirichlet) → 환경(체결·비용·방패) → 보상 → GAE → PPO 클립 갱신 → 검증 평가.
+끝나면 갱신마다 학습 에피소드 초과·가치 손실·KL·종목 비중·검증 초과 표를 출력하고, 체크포인트(`best.pt`, `last.pt`, `log.jsonl`)를 임시 폴더에 남긴다.
+가상 시장이라 수익 숫자에는 의미가 없다.
+
+출력 예시:
+```
+갱신   학습 에피소드 초과   가치 손실       KL   종목 비중   검증 초과(KODEX 대비)
+   1           +1.13%     0.401  -0.0010      4.3%                    -
+   2           -0.25%     0.239   0.0106      4.8%               +0.84%
+   ...
+```
+
+### 3) 테스트 (182개)
+
+```bash
+python -m pytest rl/tests -q
+```
+
+미래 정보 차단(공시는 다음 날부터, 라벨은 에피소드 안에서만), 체결·비용·손절 규칙, 행동 분포의 로그확률, 학습 루프, 검증 통계를 확인한다.
+
+### 4) 실제 데이터로 학습 (데이터 필요)
+
+실제 학습에는 2010~2024년 국내 종목 일봉·수급·공시·재무로 만든 패널이 필요하다. 이 데이터는 증권사·거래소 데이터라 저장소에 포함하지 않았다.
+패널(`data/panel`)을 갖고 있다면 환경변수 `STOCKVIEW_DATA_ROOT`(또는 `rl/configs/base.yaml`의 `paths.data_root`) 아래에 두고 실행한다.
+
+```bash
+python -m rl.agent.ppo --run r11 --lambda-down 0.1 --K 5 --decide-every 20   --mask 1 --kappa-mode safety --trunc-boot 1 --total-return 1 --afford 1 --min-lot 3   --etf-max -1 --active-max 0.5 --etf-bias 4.5 --stock-bias -3 --ladder none   --reserve-max 0.05 --down-rel 1 --trail-k 99,99,99
+```
+
+결과는 `models/upper_ppo/r11/`(체크포인트·학습 로그)에 쌓이고, 학습 곡선은 `python -m rl.research.learning_curve`로 그린다.
 
 ## 6. 공개 범위
 

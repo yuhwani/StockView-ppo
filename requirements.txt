@@ -1,0 +1,8 @@
+# 데모·테스트·학습에 필요한 최소 패키지 (Python 3.10 이상)
+numpy
+pandas
+pyarrow
+pyyaml
+pytest
+matplotlib
+torch            # CPU 버전으로 충분. NVIDIA GPU로 학습하려면 PyTorch 공식 안내의 CUDA 빌드로 설치
